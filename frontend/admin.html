@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Admin - Mueblería</title>
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        .modal-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <a href="cliente.html" class="nav-link">IR A VISTA CLIENTE</a>
+    <h1>Gestión de Inventario</h1>
+
+    <div class="card">
+        <h3>Nuevo Mueble</h3>
+        <form id="formMueble">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <input type="text" id="nombre" placeholder="Nombre del Mueble" required>
+                <input type="text" id="tipo" placeholder="Tipo (Silla, Mesa...)" required>
+                <input type="number" id="precio" placeholder="Precio Base" required>
+                <input type="number" id="stock" placeholder="Stock Inicial" required>
+                <input type="text" id="material" placeholder="Material (Roble, Pino...)" required>
+                
+                <select id="tamanio">
+                    <option value="GRANDE">GRANDE</option>
+                    <option value="MEDIANO">MEDIANO</option>
+                    <option value="PEQUENO">PEQUENO</option>
+                </select>
+
+                <select id="estado">
+                    <option value="ACTIVO">ACTIVO</option>
+                    <option value="INACTIVO">INACTIVO</option>
+                </select>
+            </div>
+            <button type="submit" class="btn-success" style="width: 100%; margin-top: 10px;">GUARDAR EN BODEGA</button>
+        </form>
+    </div>
+
+    <h3>Inventario Actual</h3>
+    <table id="tablaMuebles">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>NOMBRE</th>
+                <th>PRECIO</th>
+                <th>STOCK</th>
+                <th>ESTADO</th>
+                <th>ACCIONES</th>
+            </tr>
+        </thead>
+        <tbody>
+            </tbody>
+    </table>
+</div>
+
+<div id="modalAviso" class="modal-overlay">
+    <div class="modal-content">
+        <h3 id="tituloAviso">AVISO</h3>
+        <p id="mensajeAviso">Mensaje...</p>
+        <button onclick="cerrarModal('modalAviso')" class="btn-modal">ENTENDIDO</button>
+    </div>
+</div>
+
+<div id="modalConfirmar" class="modal-overlay">
+    <div class="modal-content">
+        <h3 id="tituloConfirmar">CONFIRMAR</h3>
+        <p id="mensajeConfirmar">¿Seguro?</p>
+        <div class="modal-buttons">
+            <button id="btnSi" class="btn-success">SÍ, PROCEDER</button>
+            <button onclick="cerrarModal('modalConfirmar')" class="btn-danger">CANCELAR</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const API_URL = '/api/muebles';
+    
+    let idPendiente = null;
+    let accionPendiente = null;
+
+    function mostrarAviso(titulo, mensaje) {
+        document.getElementById('tituloAviso').innerText = titulo;
+        document.getElementById('mensajeAviso').innerText = mensaje;
+        document.getElementById('modalAviso').style.display = 'flex';
+    }
+
+    function mostrarConfirmacion(id, accion, nombre) {
+        idPendiente = id;
+        accionPendiente = accion;
+        
+        document.getElementById('tituloConfirmar').innerText = accion === 'ACTIVAR' ? "REACTIVAR MUEBLE" : "DESACTIVAR MUEBLE";
+        document.getElementById('mensajeConfirmar').innerText = `¿Deseas ${accion.toLowerCase()} el mueble "${nombre}"?`;
+        
+        const btnSi = document.getElementById('btnSi');
+        btnSi.onclick = ejecutarCambioDeEstado;
+        
+        if(accion === 'ACTIVAR') {
+            btnSi.className = 'btn-success';
+            btnSi.innerText = "SÍ, ACTIVAR";
+        } else {
+            btnSi.className = 'btn-danger';
+            btnSi.innerText = "SÍ, DESACTIVAR";
+        }
+
+        document.getElementById('modalConfirmar').style.display = 'flex';
+    }
+
+    function cerrarModal(idModal) {
+        document.getElementById(idModal).style.display = 'none';
+    }
+
+    async function cargarTabla() {
+        try {
+            const res = await fetch(API_URL);
+            const data = await res.json();
+            const tbody = document.querySelector('#tablaMuebles tbody');
+            tbody.innerHTML = '';
+
+            data.forEach(m => {
+                const tr = document.createElement('tr');
+                
+                let botonAccion = '';
+                if (m.estado === 'ACTIVO') {
+                    botonAccion = `<button class="btn-danger" onclick="mostrarConfirmacion(${m.idMueble}, 'DESACTIVAR', '${m.nombreMueble}')">DESACTIVAR</button>`;
+                } else {
+                    tr.style.backgroundColor = '#EFEBE9';
+                    tr.style.color = '#8D6E63';
+                    botonAccion = `<button class="btn-success" onclick="mostrarConfirmacion(${m.idMueble}, 'ACTIVAR', '${m.nombreMueble}')">ACTIVAR</button>`;
+                }
+
+                tr.innerHTML = `
+                    <td>${m.idMueble}</td>
+                    <td>${m.nombreMueble}</td>
+                    <td>$${m.precioBase}</td>
+                    <td>${m.stock}</td>
+                    <td><strong>${m.estado}</strong></td>
+                    <td>${botonAccion}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        } catch (error) {
+            console.error(error);
+            mostrarAviso("Error", "No se pudo cargar el inventario.");
+        }
+    }
+    async function ejecutarCambioDeEstado() {
+        cerrarModal('modalConfirmar');
+        
+        if (!idPendiente || !accionPendiente) return;
+
+        try {
+            if (accionPendiente === 'DESACTIVAR') {
+                const res = await fetch(`${API_URL}/${idPendiente}`, { method: 'DELETE' });
+                if (res.ok) {
+                    mostrarAviso("Éxito", "El mueble ha sido desactivado.");
+                    cargarTabla();
+                } else {
+                    mostrarAviso("Error", "No se pudo desactivar el mueble.");
+                }
+
+            } else if (accionPendiente === 'ACTIVAR') {
+                const resGet = await fetch(`${API_URL}/${idPendiente}`);
+                const mueble = await resGet.json();
+
+                mueble.estado = 'ACTIVO';
+
+                const resPut = await fetch(`${API_URL}/${idPendiente}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(mueble)
+                });
+
+                if (resPut.ok) {
+                    mostrarAviso("Éxito", "El mueble está activo nuevamente.");
+                    cargarTabla();
+                } else {
+                    mostrarAviso("Error", "No se pudo reactivar el mueble.");
+                }
+            }
+        } catch (error) {
+            console.error(error);
+            mostrarAviso("Error de Conexión", "Intente nuevamente.");
+        }
+    }
+
+    document.getElementById('formMueble').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const nuevoMueble = {
+            nombreMueble: document.getElementById('nombre').value,
+            tipo: document.getElementById('tipo').value,
+            precioBase: parseFloat(document.getElementById('precio').value),
+            stock: parseInt(document.getElementById('stock').value),
+            material: document.getElementById('material').value,
+            tamanio: document.getElementById('tamanio').value,
+            estado: document.getElementById('estado').value
+        };
+
+        try {
+            const res = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(nuevoMueble)
+            });
+
+            if(res.ok) {
+                mostrarAviso("Guardado", "Mueble ingresado a bodega correctamente.");
+                cargarTabla();
+                document.getElementById('formMueble').reset();
+            } else {
+                mostrarAviso("Error", "No se pudo guardar el mueble. Verifique los datos.");
+            }
+        } catch (error) {
+            mostrarAviso("Error", "Fallo de conexión con el servidor.");
+        }
+    });
+
+    cargarTabla();
+</script>
+
+</body>
+</html>

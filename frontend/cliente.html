@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Mueblería</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="container">
+    <a href="admin.html" class="nav-link">IR A ZONA ADMINISTRADOR</a>
+    <h1>Cotizador y Ventas</h1>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+        
+        <div class="card">
+            <h2>1. Armar Pedido</h2>
+            
+            <label>Mueble:</label>
+            <select id="selectMueble"></select>
+
+            <label>Cantidad:</label>
+            <input type="number" id="cantidad" value="1" min="1">
+
+            <label>Terminaciones (Extras):</label>
+            <div class="terminaciones-grid">
+                <label class="opcion-terminacion">
+                    <div>
+                        <input type="checkbox" class="var-check" value="BARNIZ_PREMIUM"> 
+                        Barniz Premium
+                    </div>
+                    <span class="precio-extra">+$15.000</span>
+                </label>
+
+                <label class="opcion-terminacion">
+                    <div>
+                        <input type="checkbox" class="var-check" value="COJINES_SEDA"> 
+                        Cojines de Seda
+                    </div>
+                    <span class="precio-extra">+$25.000</span>
+                </label>
+
+                <label class="opcion-terminacion">
+                    <div>
+                        <input type="checkbox" class="var-check" value="RUEDAS_REFORZADAS"> 
+                        Ruedas Reforzadas
+                    </div>
+                    <span class="precio-extra">+$18.000</span>
+                </label>
+
+                <label class="opcion-terminacion">
+                    <div>
+                        <input type="checkbox" class="var-check" value="GRABADO_PERSONALIZADO"> 
+                        Grabado Personalizado
+                    </div>
+                    <span class="precio-extra">+$22.000</span>
+                </label>
+
+                <label class="opcion-terminacion">
+                    <div>
+                        <input type="checkbox" class="var-check" value="SERVICIO_ARMADO"> 
+                        Servicio de Armado
+                    </div>
+                    <span class="precio-extra">+$12.000</span>
+                </label>
+            </div>
+
+            <button onclick="agregarAlCarrito()" class="btn-success" style="width:100%">AGREGAR A LISTA</button>
+        </div>
+
+        <div class="card">
+            <h2>2. Lista de Cotización</h2>
+            <ul id="listaItems" style="list-style: none; padding: 0; border: 2px dashed #5D4037; min-height: 100px; padding: 10px;">
+                <li style="color: #888; text-align: center;">La lista está vacía</li>
+            </ul>
+            
+            <button onclick="solicitarCotizacion()" id="btnCotizar" style="width:100%; margin-bottom: 10px;" disabled>CALCULAR TOTAL</button>
+            
+            <div id="panelResultado" style="display:none; border-top: 3px solid #3E2723; padding-top: 10px;">
+                <h3>Total Estimado: <span id="precioFinal"></span></h3>
+                <p style="font-size: 0.8em;">Al confirmar, se descontará del stock.</p>
+                <button onclick="confirmarVenta()" class="btn-danger" style="width:100%">CONFIRMAR COMPRA</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="miModal" class="modal-overlay">
+    <div class="modal-content">
+        <h3 id="modalTitulo">AVISO</h3>
+        <p id="modalMensaje">Texto del mensaje</p>
+        <button onclick="cerrarModal()" class="btn-modal">ENTENDIDO</button>
+    </div>
+</div>
+
+<script>
+    const API_URL = '/api/muebles';
+    let carritoCotizacion = []; 
+
+    function mostrarModal(titulo, mensaje) {
+        document.getElementById('modalTitulo').innerText = titulo;
+        document.getElementById('modalMensaje').innerText = mensaje;
+        document.getElementById('miModal').style.display = 'flex';
+    }
+
+    function cerrarModal() {
+        document.getElementById('miModal').style.display = 'none';
+    }
+
+    async function cargarMuebles() {
+        try {
+            const res = await fetch(API_URL);
+            const muebles = await res.json();
+            
+            const select = document.getElementById('selectMueble');
+            select.innerHTML = '<option value="">-- Seleccione una base --</option>';
+            
+            muebles.forEach(m => {
+                if(m.estado === 'ACTIVO') {
+                    const op = document.createElement('option');
+                    op.value = m.idMueble;
+                    op.text = `${m.nombreMueble} (Stock: ${m.stock}) - $${m.precioBase}`;
+                    op.dataset.nombre = m.nombreMueble; 
+                    select.appendChild(op);
+                }
+            });
+        } catch(e) { console.error(e); }
+    }
+
+    function agregarAlCarrito() {
+        const select = document.getElementById('selectMueble');
+        const id = select.value;
+        const nombre = select.options[select.selectedIndex].dataset.nombre;
+        const cant = parseInt(document.getElementById('cantidad').value);
+        
+        if(!id) return mostrarModal("Error", "No hay mueble seleccionado.");
+        if(cant < 1) return mostrarModal("Error", "La cantidad debe ser mayor a 0.");
+
+        const checkboxes = document.querySelectorAll('.var-check:checked');
+        const vars = Array.from(checkboxes).map(c => c.value);
+
+        const item = {
+            muebleId: parseInt(id),
+            nombreMueble: nombre, 
+            cantidad: cant,
+            variaciones: vars
+        };
+
+        carritoCotizacion.push(item);
+        actualizarVistaLista();
+    }
+
+    function actualizarVistaLista() {
+        const ul = document.getElementById('listaItems');
+        ul.innerHTML = '';
+
+        if(carritoCotizacion.length === 0) {
+            ul.innerHTML = '<li style="color: #888; text-align: center;">La lista está vacía</li>';
+            document.getElementById('btnCotizar').disabled = true;
+            document.getElementById('panelResultado').style.display = 'none';
+            return;
+        }
+
+        document.getElementById('btnCotizar').disabled = false;
+
+        carritoCotizacion.forEach((item, index) => {
+            const li = document.createElement('li');
+            li.style.borderBottom = "1px solid #ccc";
+            li.style.padding = "5px";
+            li.innerHTML = `
+                <strong>${item.cantidad}x ${item.nombreMueble}</strong><br>
+                <small>${item.variaciones.join(', ') || 'Sin extras'}</small>
+                <button onclick="eliminarItem(${index})" style="float:right; padding: 2px 5px; font-size: 0.7em;" class="btn-danger">X</button>
+            `;
+            ul.appendChild(li);
+        });
+    }
+
+    function eliminarItem(index) {
+        carritoCotizacion.splice(index, 1);
+        actualizarVistaLista();
+    }
+
+    
+    async function solicitarCotizacion() {
+        const payload = {
+            items: carritoCotizacion.map(i => ({
+                muebleId: i.muebleId,
+                cantidad: i.cantidad,
+                variaciones: i.variaciones
+            }))
+        };
+
+        try {
+            const res = await fetch(`${API_URL}/cotizar`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+
+            if(!res.ok) throw new Error("Error en cotización");
+
+            const data = await res.json();
+            
+            document.getElementById('panelResultado').style.display = 'block';
+            document.getElementById('precioFinal').innerText = "$" + data.precioTotal.toLocaleString();
+            
+
+        } catch (e) {
+            mostrarModal("Error", "No se pudo calcular la cotización.");
+        }
+    }
+    async function confirmarVenta() {
+        const payload = {
+            items: carritoCotizacion.map(i => ({
+                muebleId: i.muebleId,
+                cantidad: i.cantidad
+            }))
+        };
+
+        try {
+            const res = await fetch(`${API_URL}/vender`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+
+            if(res.ok) {
+                mostrarModal("¡Éxito!", "Venta registrada correctamente. El stock ha sido actualizado.");
+                
+                carritoCotizacion = [];
+                actualizarVistaLista();
+                document.getElementById('panelResultado').style.display = 'none';
+
+                await cargarMuebles(); 
+
+            } else {
+                const errorData = await res.json();
+                mostrarModal("Error de Stock", errorData.error || "No se pudo procesar la venta.");
+            }
+        } catch (e) {
+            mostrarModal("Error", "Fallo de conexión con el servidor.");
+        }
+    }
+
+    cargarMuebles();
+</script>
+
+</body>
+</html>
